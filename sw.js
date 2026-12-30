@@ -17,7 +17,7 @@ self.addEventListener("fetch",e=>{
  let k=await getKey(e.clientId);
  if(!k && e.request.mode==='navigate'){
  for(const c of await clients.matchAll({type:'window'})){
- if(c.url.split('?')[0]===base && c.frameType==='top-level' && (k=await getKey(c.id)))break;
+ if(c.url.split(/[?#]/)[0]===base && c.frameType==='top-level' && (k=await getKey(c.id)))break;
  }}
  if(!k)return new Response('请先登录',{status:401});
  const path=enc.encode(name);
@@ -35,4 +35,5 @@ self.addEventListener("fetch",e=>{
  return new Response(stream,{headers:{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store'}});
  })());
 });
+
 
