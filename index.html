@@ -1,0 +1,24 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>金蝶双看板 · 登录</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#eef5fa;color:#123653;font:16px/1.6 "Microsoft YaHei",sans-serif}form{max-width:400px;margin:14vh auto;background:white;border:1px solid #d9e5ee;border-radius:16px;padding:32px;box-shadow:0 14px 42px #12365310}small{color:#26739b}input,button{padding:11px;border:1px solid #aac4d6;border-radius:7px;font:inherit}input,form button{width:100%;margin:5px 0 16px}button{background:#12679a;color:white;cursor:pointer}nav{background:#123653;padding:6px}nav button{font-size:14px;padding:6px 10px;border:0}iframe{border:0;width:100%;height:calc(100dvh - 54px)}output{color:#ad3922}</style>
+<form><small>供应链管理　/　内部访问</small><h2>金蝶双看板</h2><label>账号<input id="user" autocomplete="username" value="admin"></label><label>密码<input type="password" id="pw" autocomplete="current-password" required></label><button>登录</button><output></output></form>
+<nav hidden><button onclick="view('materials')">配套物料与财务</button> <button onclick="view('goods')">05 成品物流</button> <button onclick="location.replace('./')">退出登录</button></nav><iframe hidden></iframe>
+<script src="bridge.js"></script><script>
+const frame=document.querySelector('iframe'),form=document.querySelector('form'),msg=document.querySelector('output');
+function view(n){frame.src=n+'/index.html'}
+const ready=navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready);
+form.onsubmit=async e=>{
+ e.preventDefault();msg.textContent='正在验证…';
+ try{
+ await ready;
+ if(!navigator.serviceWorker.controller)await new Promise(r=>navigator.serviceWorker.addEventListener('controllerchange',r,{once:true}));
+ const s=crypto.subtle,enc=new TextEncoder(),r=await fetch('lock.txt',{cache:'no-store'});
+ if(!r.ok)throw Error();
+ const a=Uint8Array.from(atob((await r.text()).trim()),x=>x.charCodeAt(0));
+ const seed=await s.importKey('raw',enc.encode(pw.value),'PBKDF2',false,['deriveKey']);
+ const kek=await s.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:a.slice(0,16),iterations:1000000},seed,{name:'AES-GCM',length:256},false,['decrypt']);
+ const k=await s.importKey('raw',await s.decrypt({name:'AES-GCM',iv:a.slice(16,28),additionalData:enc.encode(user.value)},kek,a.slice(28)),'AES-GCM',false,['decrypt']);
+ window.readKey=()=>k;pw.value='';form.hidden=true;frame.hidden=document.querySelector('nav').hidden=false;view('materials');
+ setTimeout(()=>location.replace('./'),8*3600000);
+ }catch(err){msg.textContent='账号或密码错误，或登录服务暂不可用'}
+};
+</script></html>
