@@ -1,24 +1,49 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>金蝶双看板 · 登录</title>
 <style>*{box-sizing:border-box}body{margin:0;background:#eef5fa;color:#123653;font:16px/1.6 "Microsoft YaHei",sans-serif}form{max-width:400px;margin:14vh auto;background:white;border:1px solid #d9e5ee;border-radius:16px;padding:32px;box-shadow:0 14px 42px #12365310}small{color:#26739b}input,button{padding:11px;border:1px solid #aac4d6;border-radius:7px;font:inherit}input,form button{width:100%;margin:5px 0 16px}button{background:#12679a;color:white;cursor:pointer}nav{background:#123653;padding:6px}nav button{font-size:14px;padding:6px 10px;border:0}iframe{border:0;width:100%;height:calc(100dvh - 54px)}output{color:#ad3922}</style>
-<form><small>供应链管理　/　内部访问</small><h2>金蝶双看板</h2><label>账号<input id="user" autocomplete="username" value="admin"></label><label>密码<input type="password" id="pw" autocomplete="current-password" required></label><button>登录</button><output></output></form>
-<nav hidden><button onclick="view('materials')">配套物料与财务</button> <button onclick="view('goods')">05 成品物流</button> <button onclick="location.replace('./')">退出登录</button></nav><iframe hidden></iframe>
+<form><small>供应链管理　/　内部访问</small><h2>金蝶双看板</h2><label>登录邮箱<input type=email id=email autocomplete=email placeholder="请输入已授权的邮箱" required></label><button>发送登录链接</button><output></output><small style="display:block;margin-top:15px">打开最新邮件中的链接即可登录。仅已获授权的邮箱可以查看数据。</small></form>
+<nav hidden><button onclick="view('materials')">配套物料与财务</button> <button onclick="view('goods')">05 成品物流</button> <button id=manage hidden>授权管理</button> <button id=exit>退出登录</button></nav>
+<dialog style="border:1px solid #abc;border-radius:12px;color:#123653"><h3>超级管理员 · 访问授权</h3>添加后可查看两个看板及财务明细<input id=target type=email placeholder="被授权人的邮箱"><button id=allow>授权查看</button> <button onclick="this.parentNode.close()">关闭</button><p id=notice></p><section></section></dialog>
+<iframe hidden></iframe>
 <script src="bridge.js"></script><script>
-const frame=document.querySelector('iframe'),form=document.querySelector('form'),msg=document.querySelector('output');
+const el=q=>document.querySelector(q),frame=el('iframe'),form=el('form'),msg=el('output');
+const base='https://eniapbufpaznlpkuibuj.supabase.co',apikey='sb_publishable_wnIKaOLKfrcqb5XZgxDV7g_9WRcCBDH';
+const hash=new URLSearchParams(location.hash.slice(1));let token=hash.get('access_token');
+history.replaceState(null,'',location.pathname);
 function view(n){frame.src=n+'/index.html'}
-const ready=navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready);
+async function post(path,data,auth=false){
+ const r=await fetch(base+path,{method:'POST',headers:{apikey,'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(data)});
+ if(!r.ok)throw Error(r.status===429?'发送频繁，请稍后再试':auth?'邮箱未获授权或验证已过期，请联系管理员或重新登录':'邮件发送失败，请检查邮箱或稍后再试');
+ return r.status===204?null:r.json()
+}
 form.onsubmit=async e=>{
- e.preventDefault();msg.textContent='正在验证…';
- try{
- await ready;
- if(!navigator.serviceWorker.controller)await new Promise(r=>navigator.serviceWorker.addEventListener('controllerchange',r,{once:true}));
- const s=crypto.subtle,enc=new TextEncoder(),r=await fetch('lock.txt',{cache:'no-store'});
- if(!r.ok)throw Error();
- const a=Uint8Array.from(atob((await r.text()).trim()),x=>x.charCodeAt(0));
- const seed=await s.importKey('raw',enc.encode(pw.value),'PBKDF2',false,['deriveKey']);
- const kek=await s.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:a.slice(0,16),iterations:1000000},seed,{name:'AES-GCM',length:256},false,['decrypt']);
- const k=await s.importKey('raw',await s.decrypt({name:'AES-GCM',iv:a.slice(16,28),additionalData:enc.encode(user.value)},kek,a.slice(28)),'AES-GCM',false,['decrypt']);
- window.readKey=()=>k;pw.value='';form.hidden=true;frame.hidden=document.querySelector('nav').hidden=false;view('materials');
- setTimeout(()=>location.replace('./'),8*3600000);
- }catch(err){msg.textContent='账号或密码错误，或登录服务暂不可用'}
+ e.preventDefault();const btn=form.querySelector('button');btn.disabled=true;msg.textContent='正在发送…';
+ try{await post('/auth/v1/otp?redirect_to='+encodeURIComponent(location.origin+location.pathname),{email:el('#email').value.trim(),create_user:true});msg.textContent='请在邮箱打开最新的登录链接。'}
+ catch(e){msg.textContent=e.message}finally{btn.disabled=false}
 };
+async function access(op='open',target=''){
+ const d=await post('/rest/v1/rpc/kd_visit30',{op,target},true);
+ if(!d.key)throw Error('数据暂未就绪');
+ if(d.admin){
+ el('#manage').hidden=false;const list=el('section');list.replaceChildren();
+ for(const email of d.users||[]){const row=document.createElement('p'),b=document.createElement('button');b.textContent='取消授权';b.onclick=()=>change('remove',email);row.append(email+' ',b);list.append(row)}
+ }
+ return d.key
+}
+async function change(op,email){
+ if(!email||!confirm((op==='allow'?'授权访问两个看板和财务数据 ':'取消访问权限 ')+email+'？'))return;
+ try{await access(op,email);el('#notice').textContent='已更新';el('#target').value=''}catch(e){el('#notice').textContent=e.message}
+}
+el('#allow').onclick=()=>{const i=el('#target');if(i.reportValidity())change('allow',i.value.trim())};
+el('#manage').onclick=()=>el('dialog').showModal();
+el('#exit').onclick=()=>{window.readKey=()=>null;frame.remove();fetch(base+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey,Authorization:'Bearer '+token},keepalive:true}).catch(()=>{});location.replace('./')};
+async function login(){
+ msg.textContent='正在核对邮箱权限…';
+ const raw=await access();
+ await navigator.serviceWorker.register('./sw.js');await navigator.serviceWorker.ready;
+ if(!navigator.serviceWorker.controller)await new Promise(r=>navigator.serviceWorker.addEventListener('controllerchange',r,{once:true}));
+ const k=await crypto.subtle.importKey('raw',Uint8Array.from(atob(raw),c=>c.charCodeAt(0)),'AES-GCM',false,['decrypt']);
+ window.readKey=()=>k;form.hidden=true;frame.hidden=el('nav').hidden=false;view('materials');
+ setInterval(()=>access().catch(()=>location.replace('./')),60000);
+}
+if(token)login().catch(e=>msg.textContent=e.message);else if(hash.has('error'))msg.textContent='链接失效，请重新发送。';
 </script></html>
